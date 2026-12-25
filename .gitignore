@@ -1,0 +1,8 @@
+data/
+private.json
+control.plain
+reply.txt
+once.log
+state.enc
+__pycache__/
+*.pyc

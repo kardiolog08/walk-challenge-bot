@@ -1,0 +1,85 @@
+CHALLENGE NAZORATCHISI — YANGI KOMPYUTERDA ISHGA TUSHIRISH
+==========================================================
+
+Bu papkada dastur, sozlamalar va yo'riqnomalar bor.
+Rejim: TEST — ishtirokchilarga hech narsa ketmaydi.
+
+Telegram sessiyasi, bot tokeni va challenge bazasi ATAYIN ko'chirilmagan.
+Shuning uchun yangi kompyuterda bir marta qayta ulaysiz (15–20 daqiqa).
+Ishtirokchilar va topshiriqlarni dastur Telegramdan o'zi qayta o'qib oladi.
+Kod, parol va tokenni hech kimga, chatga ham yozmang. Ularni faqat qora oynaga
+o'zingiz kiritasiz.
+
+Kerak bo'ladi:
+  - internet;
+  - doktorning ish Telegrami (@JMS_cardiologist) ochiq telefon;
+  - sizning shaxsiy Telegramingiz (botni siz ochgansiz, BotFather'da egasi sizsiz).
+
+Hammasini Claude bilan birga qilish mumkin (10-qadam): u Python va kutubxonalarni
+o'zi o'rnatadi. Kod, parol va tokenni baribir o'zingiz kiritasiz.
+
+
+1. PAPKANI JOYLASH
+   ZIP faylni sichqonchaning o'ng tugmasi bilan bosing → "Extract All…".
+   Joy: diskning o'zi, masalan C:\ yoki D:\ (natija: C:\kardiolog chellenje).
+   Desktop, Documents yoki OneDrive ichiga QO'YMANG: OneDrive maxfiy kalitlarni
+   internetga yuklab yuborishi mumkin.
+
+2. PYTHON (kompyuterda bo'lmasa)
+   https://www.python.org/downloads/ → sariq "Download Python 3…" tugmasi.
+   O'rnatishning birinchi oynasida pastdagi "Add python.exe to PATH" belgisini
+   qo'ying → "Install Now".
+
+3. ornatish.bat — ikki marta bosing.
+   Kutubxonalar o'rnatiladi va ichki sinov o'tadi.
+   Oxirida "✅ Barcha ichki sinovlar o'tdi" chiqishi kerak.
+
+4. ESKI ULANISHNI O'CHIRISH (5-qadamdan OLDIN)
+   Doktorning ish Telegrami → Settings (Sozlamalar) → Devices (Qurilmalar) →
+   eski noutbukdagi «Challenge Nazorat» → Terminate session.
+
+5. login.bat — Telegramga ulash
+   api_id va api_hash: https://my.telegram.org → doktorning ish raqami bilan kiring
+   (kod Telegramga keladi) → "API development tools". Ilova oldin ochilgan bo'lsa,
+   raqamlar shu yerda turadi; bo'lmasa QOLLANMA.md, 1-qadam bo'yicha yarating.
+   login.bat oynasiga ketma-ket: api_id → api_hash → telefon raqam → Telegramga
+   kelgan kod → ikki bosqichli parol (bo'lsa).
+   "✅ Telegramga ulandi" chiqsa — tayyor.
+
+6. bot.bat — boshqaruv botini ulash
+   Shaxsiy Telegramingizda @BotFather → /mybots → @mashhurkardiolog_aibot →
+   API Token → "Revoke current token". Eski noutbukdagi token bekor bo'ladi,
+   BotFather yangisini beradi.
+   bot.bat ni oching va yangi tokenni qo'ying (Ctrl+V yoki o'ng tugma). Yozilgani
+   ko'rinmaydi, bu normal — Enter bosing.
+   Tokenni shu kompyuterga o'tkazish uchun shaxsiy Telegramingizni bu yerda
+   vaqtincha ochishingiz mumkin (masalan web.telegram.org), keyin chiqib keting.
+
+7. start.bat — dasturni ishga tushirish
+   Qora oynada "Challenge nazoratchisi ishga tushdi" chiqadi. Oyna OCHIQ tursin.
+   Birinchi ishga tushishda dastur ishtirokchilarni «Челлендж» papkasidan, bugungi
+   topshiriqlarni chatlardan o'zi o'qib oladi. Hisobotlar shu kundan boshlab keladi.
+
+8. BOTGA KIRISH
+   Siz: shaxsiy akkauntingizdan botga /start yozing → doktorning ish Telegramidagi
+   bot chatiga so'rov keladi → «👤 Admin» ni bosing. Kechagi eski so'rov tugmasi
+   endi "eskirgan" deydi, bu normal.
+   Doktor: o'zining shaxsiy Telegramidan botga /start yozadi → ish Telegramida
+   «👩‍⚕️ Doktor» ni bosasiz. Shundan keyin eslatma va xabarlarni faqat doktor
+   tasdiqlaydi.
+   Kim kirganini ko'rish: botda /adminlar.
+
+9. 24/7 ISHLASHI UCHUN
+   Kompyuter doim yoqiq va internetda bo'lsin, start.bat oynasi yopilmasin.
+   Settings → System → Power → "Screen and sleep" → zaryadkada uyqu: "Never".
+
+10. CLAUDE BILAN DAVOM ETISH
+   Claude ilovasini o'rnating (https://claude.ai/download) → "Code" bo'limida shu
+   papkani tanlang → "davom etamiz" deb yozing. Claude CLAUDE.md dagi eslatmalarni
+   o'qib, qolgan ishni davom ettiradi:
+     - ovozli xabar va dumaloq videolarni tushunib, samimiy javob berish;
+     - kompyuter qayta yonganda dastur o'zi ishga tushishi.
+
+Bot egaligini doktorga o'tkazish (ixtiyoriy): QOLLANMA.md, 5-qadam oxiri.
+Haqiqiy rejim (LIVE) faqat sizning aniq buyrug'ingiz bilan yoqiladi.
+Login qilingandan keyin data papkasini hech kimga bermang: unda kirish kalitlari bo'ladi.

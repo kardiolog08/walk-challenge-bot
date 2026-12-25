@@ -1,0 +1,103 @@
+# ============================================================
+#  CHALLENGE NAZORATCHISI — SOZLAMALAR
+#  O'zgartirgandan keyin dasturni qayta ishga tushiring (start.bat oynasini yopib, qayta oching).
+#  Xohlasangiz, o'zgartirishni Claude'ga ayting — u o'zi to'g'rilaydi.
+# ============================================================
+
+# "test" — ishtirokchilarga HECH NARSA yuborilmaydi. Eslatma rejalari va hisobotlar boshqaruv botiga
+#          (bot ulanmagan bo'lsa — "Saved Messages" ga) "🧪 TEST" belgisi bilan keladi.
+# "live" — doktor botda tasdiqlagan eslatmalar va ruxsat bergan javoblar haqiqiy ishtirokchilarga boradi.
+mode = "live"  # 2026-12-11: doktor «Еслатма жунатавер» dedi
+
+[telegram]
+# Ishtirokchilar chatlari turgan Telegram papkasi (folder) nomi
+folder = "Челлендж"
+# Papkada bo'lsa ham ishtirokchi emaslar: "@username", raqamli ID yoki "+998..." raqam
+exclude = []
+
+[schedule]
+timezone = "Asia/Tashkent"
+# Eslatma vaqtlari. Faqat vazifani to'liq yubormaganlarga boradi.
+# Oxirgisi — jarima haqida ogohlantirish, oldingilari — yumshoq eslatma.
+reminders = ["20:00", "22:00"]
+# Xabarlarda ko'rsatiladigan topshirish muddati
+deadline = "23:59"
+# Kardiologga kunlik umumiy hisobot vaqti
+report_time = "23:59"
+
+[tasks]
+# Har kuni talab qilinadigan vazifalar: "video", "qadam" (shagomer), "kitob"
+required = ["video", "qadam"]  # 2026-12-11: doktor — kitob uchun eslatma va jarima yo'q
+# Vazifa qaysi sanadan boshlab talab qilinadi ("" = darhol). Masalan: kitob_from = "2026-12-08"
+video_from = ""
+qadam_from = ""
+kitob_from = "2026-12-08"
+# Minimal qadam soni (0 = tekshirilmaydi). Faqat AI tekshiruvi yoqilganda ishlaydi.
+min_steps = 0
+# Ovozli xabar kitob xulosasi sifatida qabul qilinsinmi.
+# Ishtirokchilar ovozli xabarni oddiy suhbat uchun ham ishlatadi, shuning uchun hozircha o'chiq.
+voice_counts_as_book = false
+# Kitob so'zlari bo'lmagan uzun matn ham xulosa hisoblansinmi: shu uzunlikdan oshsa (0 = yo'q).
+# Kitob so'zi bor matn ("kitob", "bet", "o'qidim", "xulosa"...) har doim kitob hisoblanadi.
+book_text_min_chars = 0
+
+[fine]
+amount = 50
+currency = "$"
+# "day"  — kunda bitta jarima (biror vazifa yetishmasa)
+# "task" — har bir yetishmagan vazifa uchun alohida jarima
+per = "day"
+
+[replies]
+# Vazifa kelganda avtomatik "✅ Qabul qilindi" deb javob berish
+auto_ack = true
+# Oxirgi xabardan keyin shuncha soniya kutib, bitta umumiy javob yuboriladi
+ack_delay_seconds = 90
+
+[report]
+# Hisobot kimga (sizning akkauntingizdan): "me" = o'zingizning Saved Messages. Kardiolog uchun: "@username".
+# Boshqaruv boti ulangan bo'lsa, hisobotlar (TEST rejimida ham) botda Start bosgan adminlarga bot orqali boradi.
+send_to = "me"
+# Challenge boshlangan sana — hisobotda "N-kun" ko'rsatish uchun. Masalan: "2026-11-20"
+challenge_start = ""
+# Hisobotga Excel jadval ham qo'shilsinmi
+attach_excel = true
+
+[ai]
+# Rasmlarni Claude bilan tekshirish (qadam skrinshoti yoki kitob, qadam sonini o'qish).
+# Claude API kirish ma'lumoti bo'lmasa o'zi o'chadi — QOLLANMA.md, 6-bo'lim.
+enabled = true
+model = "claude-opus-5-5"
+
+[limits]
+# Xabarlar orasidagi tasodifiy pauza (soniya) — Telegram spam-filtridan himoya
+send_delay_seconds = [4, 9]
+
+[bot]
+# Kardiolog uchun alohida boshqaruv boti (@BotFather da ochiladi, bot.bat bilan ulanadi).
+# Botga yuborilgan xabar «✅ Ha» bosilgach har bir ishtirokchining shaxsiy chatiga SIZNING akkauntingizdan boradi.
+# Botdan kim foydalana oladi: "@username" yoki raqamli ID. Siz (tashkilotchi) doim kira olasiz.
+# Masalan: admins = ["@kardiolog_username"]
+admins = []
+# Ertalabki qisqa hisobot (kechagi kun yakuni) vaqti. "" = yuborilmaydi
+morning_report = "08:00"
+# true — har bir eslatmadan oldin bot doktorga kimga, nima yuborilishini ko'rsatadi va
+#        faqat «✅ Ha» bosilgandan keyin yuboradi. Avtomatik «qabul qilindi» javoblari ham
+#        doktor botda bir marta ruxsat bergandan keyingina ketadi (/javoblar).
+# false — eslatma va javoblar so'ramasdan yuboriladi.
+# 2026-12-10: doktor «eslatmalar o'zi ketaversin» dedi — tasdiqsiz yuboriladi.
+approve = false
+# Eslatma va javoblarni kim tasdiqlaydi: doktorning shaxsiy Telegrami, masalan ["@doktor_username"].
+# Bo'sh bo'lsa — botning istalgan admini tasdiqlay oladi. Bu yerdagilar botdan admin sifatida ham foydalanadi.
+approvers = []
+
+[onboard]
+# Savollar shabloni «Chellenj» kanalidan (28-xabar) — olmagan ishtirokchilarga. Kitob havolasini booklink.py yuboradi.
+# Kimga borgan bo'lsa yoki savollarga javob yozgan bo'lsa, qayta ketmaydi.
+# false — hech kimga yuborilmaydi, faqat ro'yxat «Избранное»ga keladi. Doktor ro'yxatga «ha» desa — true.
+live = true  # 2026-12-23: doktor ro'yxatni ko'rdi va «jo'nat» dedi
+
+[gift]
+# Sovg'alar (Чалдини): 3-kundan PDF kundalik, 7-kundan doktorning ovozli xabari («Избранное»da ovozga «Совға» deb javob).
+# Har biri bir marta, 10:00–20:00. false — hech kimga yuborilmaydi.
+live = true  # 2026-12-24: doktor «telefonda to'ldiriladigan qilib hammaga jo'natib chiqaver» dedi

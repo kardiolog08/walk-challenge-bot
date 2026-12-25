@@ -1,0 +1,116 @@
+# Challenge nazoratchisi (Telegram) — jadval bo'yicha qisqa ishga tushiriladi. Ochiq repo: GitHub Actions bepul.
+# Vaqtlar UTC; Toshkent = UTC+5. GitHub jadvalni kechiktirishi mumkin.
+#
+# Maxfiylik: baza, Telegram sessiyasi va kalitlar faqat SHIFRLANGAN holda (keshda state.enc, git'da private.enc).
+# Shifr kaliti — repo secret CHALLENGE_KEY. Buyruqlar (control.txt) ham shifrlangan («enc:...»).
+# Loglarga ism yozilmaydi (gh_run.py), batafsil log shifrlangan keshda.
+name: Challenge
+
+on:
+  schedule:
+    - cron: "5 3 * * *"    # 08:05 TK
+    - cron: "5 7 * * *"    # 12:05 TK
+    - cron: "5 11 * * *"   # 16:05 TK
+    - cron: "1 15 * * *"   # 20:00 TK — 1-eslatma
+    - cron: "1 17 * * *"   # 22:00 TK — 2-eslatma
+    - cron: "20 19 * * *"  # 00:20 TK — kechagi kun hisoboti
+  push:
+    branches: [main]
+    paths: ["control.txt", "bot/**", "*.py", "*.toml", "private.enc", ".github/workflows/challenge.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: challenge-state
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    if: github.repository_owner == 'kardiolog08'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TZ: Asia/Tashkent
+      PYTHONUNBUFFERED: "1"
+      CHALLENGE_KEY: ${{ secrets.CHALLENGE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Kalit bormi
+        run: test -n "$CHALLENGE_KEY" || { echo "CHALLENGE_KEY secret yo'q"; exit 1; }
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Kutubxonalar
+        run: pip install -q -r requirements.txt
+
+      - name: Holatni tiklash (shifrlangan)
+        uses: actions/cache/restore@v4
+        with:
+          path: state.enc
+          key: challenge-state-${{ github.run_id }}
+          restore-keys: challenge-state-
+
+      - name: Ochish
+        run: |
+          D() { openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:CHALLENGE_KEY "$@"; }
+          mkdir -p data
+          if [ -f state.enc ]; then D -in state.enc | tar xzf - ; fi
+          # Kelajakdagi buyruqlar uchun: ochiq sertifikat (recipient.pem) bilan shifrlanadi, yopiq kalit faqat shu yerda
+          if [ ! -f data/cms.key ]; then
+            openssl req -x509 -newkey rsa:3072 -nodes -keyout data/cms.key -out data/recipient.pem -days 3650 \
+              -subj "/CN=challenge-bot" 2>/dev/null
+          fi
+          cmp -s data/recipient.pem recipient.pem || { echo "Yangi recipient.pem (repo'ga qo'shing):"; cat data/recipient.pem; }
+          OPEN() { if head -1 "$1" | grep -q "BEGIN CMS"; then
+                     openssl cms -decrypt -inform PEM -inkey data/cms.key -recip data/recipient.pem -in "$1"
+                   else sed 's/^enc://' "$1" | tr -d '\r\n' | D -a -A; fi; }
+          if [ -f private.enc ]; then OPEN private.enc > private.json; fi
+          if grep -q '^enc:\|BEGIN CMS' control.txt 2>/dev/null; then
+            OPEN control.txt > control.plain
+            while IFS= read -r line; do for w in $line; do [ ${#w} -ge 4 ] && echo "::add-mask::$w"; done; done < control.plain
+            mv control.plain control.txt
+          fi
+          python gh_run.py prepare || true
+
+      - name: Buyruq yoki ulanish
+        id: setup
+        if: github.event_name == 'push' && hashFiles('control.txt') != ''
+        run: |
+          if grep -q '^cmd:' control.txt; then
+            read -r _ CMD ARG < <(tr -d '\r' < control.txt)
+            case "$CMD" in
+              monthly-test) python gh_run.py monthly-test ;;
+              note) python gh_run.py note "$ARG" ;;
+              once) echo "ready=1" >> "$GITHUB_OUTPUT" ;;
+            esac
+            exit 0
+          fi
+          python gh_setup.py || true
+          [ -f reply.txt ] && sed -E 's/[0-9]{5,}/•••/g' reply.txt
+          if grep -q "3/3" reply.txt 2>/dev/null; then echo "ready=1" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Tekshiruv
+        if: >-
+          github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+          (github.event_name == 'push' && hashFiles('control.txt') == '') || steps.setup.outputs.ready == '1'
+        run: python gh_run.py once --seconds 60
+
+      - name: Shifrlash
+        if: always()
+        run: |
+          rm -f state.enc
+          tar czf - data | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -pass env:CHALLENGE_KEY -out state.enc
+
+      - name: Holatni saqlash
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: state.enc
+          key: challenge-state-${{ github.run_id }}-${{ github.run_attempt }}
