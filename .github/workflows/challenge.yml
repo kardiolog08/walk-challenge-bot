@@ -54,10 +54,11 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: state.enc
-          key: challenge-state-${{ github.run_id }}
-          restore-keys: challenge-state-
+          key: cstate-${{ github.run_id }}
+          restore-keys: cstate-
 
       - name: Ochish
+        id: open
         run: |
           D() { openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:CHALLENGE_KEY "$@"; }
           mkdir -p data
@@ -103,14 +104,15 @@ jobs:
         run: python gh_run.py once --seconds 60
 
       - name: Shifrlash
-        if: always()
+        id: seal
+        if: always() && steps.open.outcome == 'success'
         run: |
           rm -f state.enc
           tar czf - data | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -pass env:CHALLENGE_KEY -out state.enc
 
       - name: Holatni saqlash
-        if: always()
+        if: always() && steps.seal.outcome == 'success'
         uses: actions/cache/save@v4
         with:
           path: state.enc
-          key: challenge-state-${{ github.run_id }}-${{ github.run_attempt }}
+          key: cstate-${{ github.run_id }}-${{ github.run_attempt }}
