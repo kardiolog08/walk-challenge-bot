@@ -391,6 +391,15 @@ async def announce(client, store, c: dict, now: datetime) -> str:
         if st.get("sent"):
             continue
         uid = _uid(store, a["key"])
+        if a.get("approved") and uid and 9 <= now.hour < 21:
+            # doktor Claude chatida «jo'nat» dedi — «Избранное»dagi tasdiqni kutmaymiz
+            sm = await _send(client, uid, a["text"])
+            if sm:
+                st["sent"] = sm.id
+                store.meta_set(mk, json.dumps(st))
+                await tg.send(client, "me", f"✅ Хабар {a['ism']}га юборилди.")
+                out.append("e'lon: xodimga yuborildi")
+            continue
         if not st.get("me"):
             if not (9 <= now.hour < 21):
                 continue
