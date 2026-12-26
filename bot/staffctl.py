@@ -331,13 +331,13 @@ def kpi_text(store, c: dict, vis: list) -> str:
     if not k:
         return ""
     paid = [v for v in vis if v["kind"] in ("new", "paid_repeat")]
-    by_uid = {_uid(store, key): key for key in k["people"]}
+    by_uid = {u: key for key in k["people"] if (u := _uid(store, key))}
     names = {p["key"]: p["ism"] for p in c["people"]}
     cnt = {key: 0 for key in k["people"]}
     unknown = 0
     for v in paid:
         p = v["p"]
-        key = by_uid.get(p.get("by"))
+        key = by_uid.get(p.get("by")) if p.get("by") else None
         if not key:
             low = p.get("btext", "").lower()
             key = next((kk for kk in k["people"] if f"{names.get(kk, '').lower()} ёзди" in low), None)
