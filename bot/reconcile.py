@@ -280,6 +280,7 @@ async def monthly_report(client, year: int, month: int, partial: bool = False):
                             site = bots[msg.sender_id]
                         for b in parse_booking(msg.text, msg.date.astimezone(TZ).date()):
                             b["site"] = site
+                            b["by"] = None if site else msg.sender_id
                             bookings.append(b)
         except Exception as exc:  # noqa: BLE001
             print(f"⚠️ oylik: zapislar o'qilmadi ({type(exc).__name__})")
@@ -331,6 +332,9 @@ def visit_stats(files: list[tuple[date, str]], bookings: list[dict], start: date
         hit = next((v for v in visits if bkey and same_patient(tuple(v["p"]["key"]), bkey)), None)
         if hit:
             booked.add(id(hit["p"]))
+            if b.get("by") and not hit["p"].get("by"):
+                hit["p"]["by"] = b["by"]
+            hit["p"]["btext"] = (hit["p"].get("btext", "") + " " + b.get("text", ""))[:1000]
         if b.get("site") or _SITE.search(b.get("text", "")):
             site.append(b)
             if hit:
@@ -376,6 +380,7 @@ def merge_bookings(bookings: list[dict]) -> list[dict]:
             out[ph] = dict(b)
             continue
         m["site"] = m.get("site") or b.get("site")
+        m["by"] = m.get("by") or b.get("by")
         if not m.get("name") or (b.get("name") and len(b["name"]) > len(m["name"]) and not m.get("site")):
             m["name"] = b.get("name") or m.get("name")
         if b.get("date") and (not m.get("date") or b["date"] > m["date"]):

@@ -266,6 +266,9 @@ async def reconcile_month(client, store, c: dict, today: date) -> str | None:
             f"Шулардан «Qabul kardiolog» записи орқали: {via}\n"
             f"Элмира ҳисоботи: қўнғироқ {nums['calls'] if nums['calls'] is not None else '—'}, "
             f"сотув {nums['sales'] if nums['sales'] is not None else '—'}\n{verdict}\n\n")
+    kpi_lines = kpi_text(store, c, vis)
+    if kpi_lines:
+        head += kpi_lines + "\n\n"
     tell = ""
     if uid and rc.get("tell"):
         tell = rc["tell"].format(month=f"{prev:%m.%Y}", paid=paid, via=via,
@@ -307,3 +310,50 @@ async def approved_send(client, store, today: date) -> str | None:
                 return "solishtirish: Elmiraga"
             return None
     return None
+
+
+def kpi_pay(n: int, tiers: list, price: int) -> int:
+    """Pog'onali KPI: har bir pog'ona faqat o'z oralig'idagi bemorlarga (oshgan bemorlarga yuqori foiz)."""
+    pay, lo = 0, 0
+    for upto, pct in tiers:
+        hi = n if upto is None else min(n, upto)
+        if hi > lo:
+            pay += (hi - lo) * price * pct // 100
+        if upto is None or n <= upto:
+            break
+        lo = upto
+    return pay
+
+
+def kpi_text(store, c: dict, vis: list) -> str:
+    """Kim yozgan (zapis yuborgan xodim yoki «… ёзди» belgisi) pul to'lagan bemorlar soni va bonus. Faqat doktorga."""
+    k = c.get("kpi")
+    if not k:
+        return ""
+    paid = [v for v in vis if v["kind"] in ("new", "paid_repeat")]
+    by_uid = {_uid(store, key): key for key in k["people"]}
+    names = {p["key"]: p["ism"] for p in c["people"]}
+    cnt = {key: 0 for key in k["people"]}
+    unknown = 0
+    for v in paid:
+        p = v["p"]
+        key = by_uid.get(p.get("by"))
+        if not key:
+            low = p.get("btext", "").lower()
+            key = next((kk for kk in k["people"] if f"{names.get(kk, '').lower()} ёзди" in low), None)
+        if key:
+            cnt[key] += 1
+        else:
+            unknown += 1
+    out = ["💰 KPI (фақат сизга):"]
+    for key, tiers in k["people"].items():
+        n = cnt[key]
+        pay = kpi_pay(n, tiers, k["price"])
+        lo, parts = 0, []
+        for up, pct in tiers:
+            parts.append(f"{lo + 1}+: {pct}%" if up is None else f"{lo + 1}–{up}: {pct}%")
+            lo = up or lo
+        out.append(f"• {names.get(key, key)}: {n} та тўлаган бемор → {pay:,} сўм".replace(",", " ")
+                   + f" ({'; '.join(parts)})")
+    out.append(f"Ким ёзгани аниқланмаган тўлаган беморлар: {unknown}")
+    return "\n".join(out)
