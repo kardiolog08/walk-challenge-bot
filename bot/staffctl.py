@@ -340,8 +340,10 @@ def kpi_text(store, c: dict, vis: list) -> str:
         p = v["p"]
         key = by_uid.get(p.get("by")) if p.get("by") else None
         if not key:
-            low = p.get("btext", "").lower()
-            key = next((kk for kk in k["people"] if f"{names.get(kk, '').lower()} ёзди" in low), None)
+            from .reconcile import latin
+            low = " " + latin(p.get("btext", "")) + " "
+            key = next((kk for kk in k["people"]
+                        if names.get(kk) and f" {latin(names[kk]).strip()} " in low), None)
         if key:
             cnt[key] += 1
         else:
@@ -389,6 +391,14 @@ async def announce(client, store, c: dict, now: datetime) -> str:
         mk = f"ann:{a['id']}"
         st = json.loads(store.meta_get(mk) or "{}")
         if st.get("sent"):
+            uid = _uid(store, a["key"])
+            if a.get("ask_reply") and uid and not st.get("replied"):
+                rep = await _replies(client, uid, st["sent"])
+                if rep:
+                    st["replied"] = True
+                    store.meta_set(mk, json.dumps(st))
+                    await tg.send(client, "me", f"💬 {a['ism']} жавоб берди:\n" + "\n".join(rep)[:3500])
+                    out.append("e'lon: javob")
             continue
         uid = _uid(store, a["key"])
         if a.get("approved") and uid and 9 <= now.hour < 21:
