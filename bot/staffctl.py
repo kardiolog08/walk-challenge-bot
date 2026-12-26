@@ -356,4 +356,12 @@ def kpi_text(store, c: dict, vis: list) -> str:
         out.append(f"• {names.get(key, key)}: {n} та тўлаган бемор → {pay:,} сўм".replace(",", " ")
                    + f" ({'; '.join(parts)})")
     out.append(f"Ким ёзгани аниқланмаган тўлаган беморлар: {unknown}")
+    t = k.get("team")
+    if t:
+        total = len(paid)
+        ok = total >= t["plan"]
+        out.append(f"👥 Жамоавий KPI: {total} / {t['plan']} тўлаган бемор — "
+                   + ("✅ режа бажарилди, ҳамма бонус олади: "
+                      + "; ".join(f"{names.get(kk, kk)} {v:,}".replace(",", " ") for kk, v in t["bonus"].items())
+                      if ok else "❌ режа бажарилмади, жамоавий бонус йўқ"))
     return "\n".join(out)
