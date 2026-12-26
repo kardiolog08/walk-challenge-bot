@@ -224,9 +224,16 @@ async def cmd_once(seconds: int) -> int:
             print(await post_story(client, store, cfg.now()))
         except Exception as exc:  # noqa: BLE001
             print(f"story: xato — {exc}")
+        import time as _t
+        t0 = _t.monotonic()
         if seconds > 0:
             await asyncio.sleep(seconds)
-            await mon.tick()
+            print(f"[{_t.monotonic() - t0:.0f}s] tick boshlandi")
+            try:
+                await asyncio.wait_for(mon.tick(), timeout=300)
+                print(f"[{_t.monotonic() - t0:.0f}s] tick tugadi")
+            except asyncio.TimeoutError:
+                print(f"[{_t.monotonic() - t0:.0f}s] tick 300 s da tugamadi — to'xtatildi")
         if mon.panel is not None:
             for task in list(mon.panel.tasks):
                 try:
@@ -235,13 +242,18 @@ async def cmd_once(seconds: int) -> int:
                     pass
         return 0
     finally:
+        print(f"yakunlash: {len(mon.ack_tasks)} ta javob vazifasi to'xtatiladi")
         for task in list(mon.ack_tasks.values()):
             task.cancel()
         if mon.panel is not None and mon.panel.client.is_connected():
             await mon.panel.client.disconnect()
         store.close()
         if client.is_connected():
-            await client.disconnect()
+            try:
+                await asyncio.wait_for(client.disconnect(), timeout=30)
+            except Exception as exc:  # noqa: BLE001
+                print(f"uzilish: {type(exc).__name__}")
+        print("tugadi")
 
 
 def cmd_kinds() -> int:
