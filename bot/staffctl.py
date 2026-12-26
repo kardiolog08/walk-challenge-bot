@@ -354,8 +354,17 @@ def kpi_text(store, c: dict, vis: list) -> str:
         for up, pct in tiers:
             parts.append(f"{lo + 1}+: {pct}%" if up is None else f"{lo + 1}–{up}: {pct}%")
             lo = up or lo
-        out.append(f"• {names.get(key, key)}: {n} та тўлаган бемор → {pay:,} сўм".replace(",", " ")
-                   + f" ({'; '.join(parts)})")
+        head = k.get("head") or {}
+        extra = ""
+        if head.get("key") == key:
+            m = sum(cnt.get(x, 0) for x in head.get("from", []))
+            hb = m * k["price"] * head.get("pct", 1) // 100
+            pay += hb
+            extra = f" + жамоа раҳбари {head.get('pct', 1)}%: {m} та → {hb:,}".replace(",", " ")
+        ok_ = k.get("oklad", {}).get(key, 0)
+        out.append(f"• {names.get(key, key)}: {n} та тўлаган бемор{extra} → бонус {pay:,} сўм".replace(",", " ")
+                   + f" ({'; '.join(parts)})"
+                   + (f"; оклад билан {pay + ok_:,} сўм".replace(",", " ") if ok_ else ""))
     out.append(f"Ким ёзгани аниқланмаган тўлаган беморлар: {unknown}")
     t = k.get("team")
     if t:
