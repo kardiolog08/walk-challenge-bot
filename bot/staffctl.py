@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import re
 import logging
 from datetime import date, datetime, timedelta
 
@@ -110,6 +111,10 @@ async def run(client, store, cfg: dict, files: dict, now: datetime) -> str:
             if m:
                 store.meta_set(mk, str(m.id))
                 done.append("haftalik")
+    if 9 <= now.hour < 21:
+        r = await approved_send(client, store, today)
+        if r:
+            done.append(r)
     if today.day == 3 and 9 <= now.hour < 20:
         r = await monthly_report(client, store, c, today)
         if r:
@@ -253,13 +258,44 @@ async def reconcile_month(client, store, c: dict, today: date) -> str | None:
             f"Шулардан «Qabul kardiolog» записи орқали: {via}\n"
             f"Элмира ҳисоботи: қўнғироқ {nums['calls'] if nums['calls'] is not None else '—'}, "
             f"сотув {nums['sales'] if nums['sales'] is not None else '—'}\n{verdict}\n\n")
-    ok = True
+    tell = ""
+    if uid and rc.get("tell"):
+        tell = rc["tell"].format(month=f"{prev:%m.%Y}", paid=paid, via=via,
+                                 sales=nums["sales"] if nums["sales"] is not None else "—")
+        head += ("Элмирага шу хабар юборилади (сиз тасдиқлагандан кейин):\n«" + tell + "»\n"
+                 "Юбориш учун «Избранное»га «Тасдиқ» деб ёзинг. Ёзмасангиз, юборилмайди.\n\n")
+    ok, last = True, None
     for part in tg.split_text(head + text):
-        ok = bool(await tg.send(client, "me", part)) and ok
-    if ok and uid and rc.get("tell"):
-        await tg.send(client, uid, rc["tell"].format(month=f"{prev:%m.%Y}", paid=paid, via=via,
-                                                      sales=nums["sales"] if nums["sales"] is not None else "—"))
+        m = await tg.send(client, "me", part)
+        ok = bool(m) and ok
+        last = getattr(m, "id", last)
     if ok:
         store.meta_set(mk, "sent")
+        if tell and last:
+            store.meta_set("ctl:rec:pend", json.dumps({"uid": uid, "text": tell, "after": last,
+                                                       "until": (today + timedelta(days=14)).isoformat()},
+                                                      ensure_ascii=False))
         return "solishtirish"
+    return None
+
+
+_OK = re.compile(r"^\s*(тасдиқ|тасдик|tasdiq|tasdik|ҳа|ha|да|юбор|yubor)\b", re.I)
+
+
+async def approved_send(client, store, today: date) -> str | None:
+    """Doktor «Тасдиқ» deb yozgandan keyingina solishtirish raqamlari Elmiraga ketadi."""
+    raw = store.meta_get("ctl:rec:pend")
+    if not raw:
+        return None
+    p = json.loads(raw)
+    if today.isoformat() > p["until"]:
+        store.meta_set("ctl:rec:pend", "")
+        return "solishtirish: tasdiqlanmadi"
+    async for m in client.iter_messages("me", min_id=p["after"], limit=50):
+        if _OK.match(m.message or ""):
+            if await _send(client, p["uid"], p["text"]):
+                store.meta_set("ctl:rec:pend", "")
+                await tg.send(client, "me", "✅ Солиштириш рақамлари Элмирага юборилди.")
+                return "solishtirish: Elmiraga"
+            return None
     return None
