@@ -275,5 +275,75 @@ async def monthly_report(client, year: int, month: int, partial: bool = False):
         except Exception as exc:  # noqa: BLE001
             print(f"⚠️ oylik: zapislar o'qilmadi ({type(exc).__name__})")
     stats = month_stats(files, bookings, start, end)
-    return month_text(stats, start, end, partial), stats
+    vs = visit_stats(files, bookings, start, end)
+    stats["visits"] = vs
+    return visit_text(vs, start) + "\n\n" + month_text(stats, start, end, partial), stats
 
+
+FREE_DAYS = 14   # doktor: qayta ko'rik 10 kun – 2 haftagacha bepul, undan keyin pullik
+_SITE = re.compile(r"сайт|sayt|site|mashhurkardiolog\.uz|заявка|форма|forma", re.I)
+
+
+def visit_stats(files: list[tuple[date, str]], bookings: list[dict], start: date, end: date) -> dict:
+    """Har bir tashrif (bemor + kun) alohida: yangi (oldin xulosasi yo'q) — pullik; qayta, oldingi tashrifdan
+    ≤ FREE_DAYS kun — bepul; qayta, > FREE_DAYS — pullik. Saytdan kelgan zapislar alohida."""
+    people: list[dict] = []
+    for day, name in sorted(files):
+        key = patient_key(name)
+        if not key or day >= end:
+            continue
+        p = next((x for x in people if same_patient(tuple(x["key"]), key)), None)
+        if not p:
+            p = {"key": key, "name": display(name), "days": []}
+            people.append(p)
+        if day not in p["days"]:
+            p["days"].append(day)
+    visits = []
+    for p in people:
+        days = sorted(p["days"])
+        for i, d in enumerate(days):
+            if not (start <= d < end):
+                continue
+            if i == 0:
+                kind = "new"
+            elif (d - days[i - 1]).days <= FREE_DAYS:
+                kind = "free"
+            else:
+                kind = "paid_repeat"
+            visits.append({"p": p, "day": d, "kind": kind})
+    site, site_came = [], []
+    booked = set()
+    for b in bookings:
+        when = date.fromisoformat(b["date"]) if b.get("date") else None
+        if when and not (start <= when < end):
+            continue
+        bkey = patient_key(b.get("name", "")) if b.get("name") else None
+        hit = next((v for v in visits if bkey and same_patient(tuple(v["p"]["key"]), bkey)), None)
+        if hit:
+            booked.add(id(hit["p"]))
+        if _SITE.search(b.get("text", "")):
+            site.append(b)
+            if hit:
+                site_came.append(hit)
+    for v in visits:
+        v["booked"] = id(v["p"]) in booked
+    return {"visits": visits, "site": site, "site_came": site_came}
+
+
+def visit_text(vs: dict, start: date) -> str:
+    v = vs["visits"]
+    new = [x for x in v if x["kind"] == "new"]
+    rep = [x for x in v if x["kind"] == "paid_repeat"]
+    free = [x for x in v if x["kind"] == "free"]
+    paid = len(new) + len(rep)
+    pct = (lambda a, b: f"{round(100 * a / b)}%" if b else "—")
+    rep_booked = sum(1 for x in rep if x["booked"])
+    return "\n".join([
+        f"💳 Тўлов қилиб келганлар — {paid} та (100%)",
+        f"  • Биринчи марта келган янги беморлар: {len(new)} ({pct(len(new), paid)})",
+        f"  • Қайта кўрикка пул тўлаб келганлар: {len(rep)} ({pct(len(rep), paid)})"
+        f" — шулардан ёзилиб келгани {rep_booked}",
+        f"🆓 Бепул қайта кўрик (≤{FREE_DAYS} кун ичида): {len(free)}",
+        f"🌐 Сайтдан ёзилганлар: {len(vs['site'])}, шулардан келди: {len(vs['site_came'])}"
+        + (f" ({pct(len(vs['site_came']), len(vs['site']))})" if vs["site"] else ""),
+    ])

@@ -239,8 +239,10 @@ async def reconcile_month(client, store, c: dict, today: date) -> str | None:
     from . import reconcile
     prev = today.replace(day=1) - timedelta(days=1)
     text, stats = await reconcile.monthly_report(client, prev.year, prev.month)
-    paid, via = len(stats["patients"]), len(stats["came"])
-    new = sum(1 for m in stats["patients"] if m["new"])
+    vis = stats.get("visits", {}).get("visits", [])
+    new = sum(1 for v in vis if v["kind"] == "new")
+    paid = new + sum(1 for v in vis if v["kind"] == "paid_repeat")
+    via = len(stats["came"])
     uid = _uid(store, rc["key"])
     v = store.meta_get(f"ctl:mon:{today:%Y-%m}:{rc['key']}")
     rep = await _replies(client, uid, int(v)) if (uid and v) else []
@@ -254,7 +256,7 @@ async def reconcile_month(client, store, c: dict, today: date) -> str | None:
     else:
         verdict = f"⚠️ Фарқ: Элмира {nums['sales']} та сотув деди, клиникада {paid} та бемор тўлов қилиб келган"
     head = (f"🧾 Солиштириш — {prev:%m.%Y}\n"
-            f"Тўлов қилиб келган бемор (Новамед хулосалари): {paid} (янги {new}, қайта {paid - new})\n"
+            f"Тўлов қилиб келган бемор (Новамед хулосалари): {paid} (янги {new}, пуллик қайта {paid - new})\n"
             f"Шулардан «Qabul kardiolog» записи орқали: {via}\n"
             f"Элмира ҳисоботи: қўнғироқ {nums['calls'] if nums['calls'] is not None else '—'}, "
             f"сотув {nums['sales'] if nums['sales'] is not None else '—'}\n{verdict}\n\n")
