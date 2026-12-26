@@ -85,7 +85,7 @@ jobs:
         if: github.event_name == 'push' && hashFiles('control.txt') != ''
         run: |
           if grep -q '^cmd:' control.txt; then
-            read -r _ CMD ARG < <(tr -d '\r' < control.txt)
+            read -r _ CMD ARG < <(tr -d "\r" < control.txt; echo) || true
             case "$CMD" in
               monthly-test) python gh_run.py monthly-test ;;
               note) python gh_run.py note "$ARG" ;;
