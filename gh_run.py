@@ -220,6 +220,10 @@ async def cmd_once(seconds: int) -> int:
             if cfg.live and staffdocs.ENC.is_file() and 9 <= now.hour < 20:
                 print(await staffdocs.send_all(client, store, DATA_DIR, now))
             print(await staffdocs.follow_up(client, store, now))
+            if cfg.live and staffdocs.ENC.is_file():
+                from bot import staffctl
+                scfg, sfiles = staffdocs.unpack(DATA_DIR)
+                print(await staffctl.run(client, store, scfg, sfiles, now))
         except Exception as exc:  # noqa: BLE001
             print(f"yo'riqnoma: xato — {type(exc).__name__}")
         try:

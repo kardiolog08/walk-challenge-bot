@@ -1,0 +1,279 @@
+"""Oylik solishtirish (doktor 2026-12-26): Novamed'ga yuborilgan xulosalar (to'lab kelgan bemorlar) va
+«Qabul kardiolog» zapislari — kim keldi, kim kelmadi. Kod kardiolog08/mashhur-ai-agency challenge/recall.py dan
+ko'chirilgan (u repo Actions daqiqalari tugagani uchun ishlamaydi). Natija faqat doktorning «Избранное»siga.
+"""
+from __future__ import annotations
+
+import difflib
+import re
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+TZ = ZoneInfo("Asia/Tashkent")
+QABUL = {"source": "Qabul kardiolog"}
+
+_TR = {
+    "а": "a", "б": "b", "в": "v", "г": "g", "ғ": "g", "д": "d", "е": "e", "ё": "yo", "ж": "j", "з": "z",
+    "и": "i", "й": "y", "к": "k", "қ": "k", "л": "l", "м": "m", "н": "n", "о": "o", "п": "p", "р": "r",
+    "с": "s", "т": "t", "у": "u", "ў": "u", "ф": "f", "х": "x", "ҳ": "x", "ц": "s", "ч": "ch", "ш": "sh",
+    "щ": "sh", "ъ": "", "ы": "i", "ь": "", "э": "e", "ю": "yu", "я": "ya",
+}
+_NOT_NAME_RAW = {
+    "бца", "bca", "норма", "norma", "эхокг", "exokg", "ekg", "экг", "дкмп", "узи", "uzi", "вен", "н/к", "конс",
+    "кайта", "курик", "qayta", "korik", "ko'rik", "yil", "йил", "г", "docx", "doc", "pdf", "холтер", "smad",
+    "смад", "заключение", "xulosa", "хулоса", "ва", "va", "bonu", "бону", "agent", "агент",
+}
+
+
+def latin(text: str) -> str:
+    text = text.lower().replace("’", "'").replace("ʻ", "'").replace("`", "'")
+    out = "".join(_TR.get(ch, ch) for ch in text)
+    out = out.replace("o'", "u").replace("g'", "g").replace("h", "x").replace("q", "k").replace("'", "")
+    out = re.sub(r"yev\b", "ev", out)
+    return re.sub(r"[^a-z ]+", " ", out)
+
+
+_NOT_NAME = {latin(x).strip() for x in _NOT_NAME_RAW}
+
+
+def name_words(text: str) -> list[str]:
+    text = re.sub(r"\.(docx?|pdf|xlsx?)$", "", text.strip(), flags=re.I)
+    words = []
+    for raw in re.split(r"[\s_,;()+·|]+", text):
+        bare = raw.strip(".-:").lower()
+        if not bare or any(ch.isdigit() for ch in bare):
+            continue
+        w = latin(bare).replace(" ", "")
+        if w and w not in _NOT_NAME:
+            words.append(w)
+    return words
+
+
+def patient_key(text: str) -> tuple[str, str] | None:
+    """(familiya, ism bosh harfi) — fayl va kalendar nomlari «Familiya Ism» tartibida."""
+    w = name_words(text)
+    if not w or len(w[0]) < 3:
+        return None
+    return w[0], (w[1][:1] if len(w) > 1 else "")
+
+
+def _skeleton(word: str) -> str:
+    return word[:1] + re.sub(r"[aeiouy]", "", word[1:])
+
+
+def same_patient(a, b) -> bool:
+    (sa, ia), (sb, ib) = a, b
+    if ia and ib and ia != ib:
+        return False
+    if sa == sb or (len(sa) >= 5 and _skeleton(sa) == _skeleton(sb)):
+        return True
+    return difflib.SequenceMatcher(None, sa, sb).ratio() >= 0.84
+
+
+def birth_year(text: str) -> str:
+    m = re.search(r"\b(19[2-9]\d|20[0-2]\d)\b", text)
+    return m.group(1) if m else ""
+
+
+def display(text: str) -> str:
+    text = re.sub(r"\.(docx?|pdf)$", "", text.strip(), flags=re.I)
+    words = [w for w in re.split(r"\s+", text) if w and (w.lower().strip(".") not in _NOT_NAME_RAW)]
+    return " ".join(words).strip()
+
+
+def phone_of(text: str) -> str:
+    for run in re.findall(r"\+?\d[\d \-()]{6,}\d", text):
+        digits = re.sub(r"\D", "", run)
+        if re.match(r"(19|20)\d\d", digits) and len(digits) > 9 and not digits.startswith("998"):
+            digits = digits[4:]
+        if len(digits) >= 9:
+            return "+998" + digits[-9:]
+    return ""
+
+
+
+_REL_DAY = {"bugun": 0, "бугун": 0, "сегодня": 0, "ertaga": 1, "эртага": 1, "завтра": 1,
+            "indinga": 2, "индинга": 2, "послезавтра": 2}
+
+
+def parse_booking(text: str, sent: date) -> list[dict]:
+    """Yozuv matni → [{phone, date, time, name, text}]. Har telefon raqamli qator (yoki xabar) — bitta bemor."""
+    lines = [ln for ln in text.splitlines() if ln.strip()]
+    blocks = lines if sum(1 for ln in lines if phone_of(ln)) > 1 else [text]
+    out = []
+    for b in blocks:
+        if not phone_of(b):
+            continue
+        rest, when, tm = b, None, ""
+        m = re.search(r"\b(\d{1,2}):(\d{2})\b", rest) or re.search(r"\b(?:soat|соат)\s*(\d{1,2})\b", rest, re.I)
+        if m:
+            hh = int(m.group(1))
+            mm = int(m.group(2)) if m.re.groups == 2 else 0
+            if 7 <= hh <= 21 and mm < 60:
+                tm = f"{hh:02d}:{mm:02d}"
+            rest = rest[:m.start()] + " " + rest[m.end():]
+        m = re.search(r"\b(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?\b", rest)
+        if m:
+            d, mo, y = int(m.group(1)), int(m.group(2)), m.group(3)
+            year = (int(y) + (2000 if len(y) == 2 else 0)) if y else sent.year
+            try:
+                when = date(year, mo, d)
+                if not y and when < sent - timedelta(days=7):
+                    when = date(year + 1, mo, d)
+            except ValueError:
+                when = None
+            rest = rest[:m.start()] + " " + rest[m.end():]
+        phone = phone_of(rest) or phone_of(b)
+        rest = re.sub(r"\+?\d[\d \-()]{6,}\d", " ", rest)
+        if not when:
+            low = rest.lower()
+            for w, k in _REL_DAY.items():
+                if re.search(rf"\b{w}\b", low):
+                    when = sent + timedelta(days=k)
+                    rest = re.sub(rf"\b{w}\b", " ", rest, flags=re.I)
+                    break
+        name = re.sub(r"[\s,;:.\-–—()]+", " ", re.sub(r"\b(yil|йил|г\.?|soat|соат)\b", " ", rest, flags=re.I)).strip()
+        out.append({"phone": phone, "date": when.isoformat() if when else "", "time": tm,
+                    "name": name[:60], "text": b.strip()[:300]})
+    return out
+
+
+
+async def qabul_peers(client) -> list:
+    """«Qabul kardiolog» — chat nomi yoki Telegram papkasi. Ikkalasi ham bo'lsa, chat."""
+    from bot import tg
+    want = latin(QABUL.get("source", "Qabul kardiolog")).replace(" ", "")
+    async for d in client.iter_dialogs():
+        if want and want in latin(d.name or "").replace(" ", ""):
+            return [d.entity]
+    try:
+        folder = await tg.find_folder(client, QABUL.get("source", "Qabul kardiolog"))
+    except Exception as exc:  # noqa: BLE001
+        raise RuntimeError(f"«{QABUL.get('source')}» chati ham, papkasi ham topilmadi") from exc
+    return [await client.get_entity(p) for p in list(folder.pinned_peers) + list(folder.include_peers)]
+
+
+
+async def novamed_sources(client) -> list:
+    from bot import tg
+    want = ("новамед", "novamed", "нова мед", "nova med", "новомед", "novomed")
+    out: dict[int, object] = {}
+    async for d in client.iter_dialogs():
+        if any(w in (d.name or "").lower() for w in want):
+            out[d.id] = d.entity
+    for f in await tg.list_folders(client):
+        if any(w in tg.folder_title(f).lower() for w in want):
+            for ip in list(getattr(f, "pinned_peers", []) or []) + list(getattr(f, "include_peers", []) or []):
+                try:
+                    ent = await client.get_entity(ip)
+                    out.setdefault(ent.id, ent)
+                except Exception:  # noqa: BLE001
+                    pass
+    return list(out.values())
+
+
+def _month_bounds(year: int, month: int) -> tuple[date, date]:
+    start = date(year, month, 1)
+    end = date(year + (month == 12), month % 12 + 1, 1)
+    return start, end
+
+
+def month_stats(files: list[tuple[date, str]], bookings: list[dict], start: date, end: date) -> dict:
+    """files: (kun, fayl nomi) — doktor Novamed'ga yuborgan barcha xulosalar (oy ichida va undan oldin).
+    Bemor bitta = oy ichida necha marta fayl yuborilsa ham bir marta (bir marta to'lagan).
+    Yangi = shu oydan oldin xulosasi bo'lmagan; qayta = oldin ham kelgan.
+    Zapis bilan solishtirish: zapisdagi ism oy ichidagi bemorga mos kelsa — «keldi»."""
+    prior: list[tuple[str, str]] = []
+    month: list[dict] = []
+    for day, name in sorted(files):
+        key = patient_key(name)
+        if not key:
+            continue
+        if day < start:
+            prior.append(key)
+            continue
+        if day >= end:
+            continue
+        hit = next((m for m in month if same_patient(tuple(m["key"]), key)), None)
+        if hit:
+            hit["files"] += 1
+            continue
+        month.append({"name": display(name), "key": key, "first": day, "files": 1})
+    for m in month:
+        m["new"] = not any(same_patient(m["key"], k) for k in prior)
+    booked_came, booked_missed = [], []
+    for b in bookings:
+        bkey = patient_key(b.get("name", "")) if b.get("name") else None
+        when = date.fromisoformat(b["date"]) if b.get("date") else None
+        if when and not (start <= when < end):
+            continue
+        m = next((m for m in month if bkey and same_patient(tuple(m["key"]), bkey)), None)
+        if m:
+            m["booked"] = True
+            if all(x is not m for x in booked_came):
+                booked_came.append(m)
+        elif when and when < datetime.now(TZ).date():
+            booked_missed.append(b)
+    return {"patients": month, "came": booked_came, "missed": booked_missed}
+
+
+def month_text(stats: dict, start: date, end: date, partial: bool = False) -> str:
+    months = ["", "yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr",
+              "noyabr", "dekabr"]
+    pts = sorted(stats["patients"], key=lambda m: m["first"])
+    new = [m for m in pts if m["new"]]
+    old = [m for m in pts if not m["new"]]
+    title = f"{months[start.month]} {start.year}" + (f" (1–{(end - timedelta(days=1)).day})" if partial else "")
+    lines = [f"📊 Oylik hisobot — {title}", "",
+             f"Jami bemor: {len(pts)} (bir bemor oy ichida bir marta hisoblandi)",
+             f"• Yangi bemor: {len(new)}", f"• Qayta kelgan: {len(old)}",
+             f"Zapis orqali kelgan: {len(stats['came'])} · Zapis qilib kelmagan: {len(stats['missed'])}", ""]
+
+    def row(i, m):
+        extra = []
+        if m["files"] > 1:
+            extra.append(f"{m['files']} ta xulosa")
+        if m.get("booked"):
+            extra.append("zapis")
+        return f"{i}. {m['name']} — {m['first']:%d.%m}" + (f" ({', '.join(extra)})" if extra else "")
+    if new:
+        lines += ["🆕 Yangi bemorlar:"] + [row(i, m) for i, m in enumerate(new, 1)] + [""]
+    if old:
+        lines += ["🔁 Qayta kelganlar:"] + [row(i, m) for i, m in enumerate(old, 1)] + [""]
+    if stats["missed"]:
+        lines += ["❌ Zapis qilib kelmaganlar (Novamed'da xulosasi yo'q):"]
+        lines += [f"• {b.get('name') or '(ism yo‘q)'} · {b['phone']} · {date.fromisoformat(b['date']):%d.%m}"
+                  for b in stats["missed"]]
+    return "\n".join(lines).rstrip()
+
+
+async def monthly_report(client, year: int, month: int, partial: bool = False):
+    from telethon.tl.types import InputMessagesFilterDocument
+    start, end = _month_bounds(year, month)
+    if partial:
+        end = min(end, datetime.now(TZ).date() + timedelta(days=1))
+    hist_from = start - timedelta(days=730)  # yangi/qayta uchun 2 yillik tarix
+    files: list[tuple[date, str]] = []
+    for ent in await novamed_sources(client):
+        async for msg in client.iter_messages(ent, filter=InputMessagesFilterDocument,
+                                              offset_date=datetime.combine(end, datetime.min.time(), TZ)):
+            day = msg.date.astimezone(TZ).date()
+            if day < hist_from:
+                break
+            if msg.out and msg.file and msg.file.name and re.search(r"\.(docx?|pdf)$", msg.file.name, re.I):
+                files.append((day, msg.file.name))
+    bookings: list[dict] = []
+    if QABUL.get("source"):
+        try:
+            since = datetime.combine(start - timedelta(days=31), datetime.min.time(), TZ)
+            for peer in await qabul_peers(client):
+                async for msg in client.iter_messages(peer, offset_date=datetime.combine(end, datetime.min.time(), TZ)):
+                    if msg.date < since:
+                        break
+                    if msg.text:
+                        bookings += parse_booking(msg.text, msg.date.astimezone(TZ).date())
+        except Exception as exc:  # noqa: BLE001
+            print(f"⚠️ oylik: zapislar o'qilmadi ({type(exc).__name__})")
+    stats = month_stats(files, bookings, start, end)
+    return month_text(stats, start, end, partial), stats
+
