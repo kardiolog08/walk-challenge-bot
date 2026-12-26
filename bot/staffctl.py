@@ -55,9 +55,10 @@ async def run(client, store, cfg: dict, files: dict, now: datetime) -> str:
     if not c:
         return "nazorat: sozlanmagan"
     today = now.date()
+    ann = await announce(client, store, c, now)
     if today < date.fromisoformat(c["start"]):
-        return "nazorat: hali boshlanmagan"
-    done = []
+        return "nazorat: hali boshlanmagan" + (f"; {ann}" if ann else "")
+    done = [ann] if ann else []
     # 1) reglament — bir marta
     reg = c.get("reglament") or {}
     if 9 <= now.hour < 20:
@@ -365,3 +366,39 @@ def kpi_text(store, c: dict, vis: list) -> str:
                       + "; ".join(f"{names.get(kk, kk)} {v:,}".replace(",", " ") for kk, v in t["bonus"].items())
                       if ok else "❌ режа бажарилмади, жамоавий бонус йўқ"))
     return "\n".join(out)
+
+
+async def announce(client, store, c: dict, now: datetime) -> str:
+    """Xodimga e'lon: avval doktorga «Избранное»ga ko'rsatiladi; doktor «<Ism>га юбор» deb yozgandan keyingina
+    xodimga ketadi. Meta `ann:<id>` = {"me": preview id, "sent": xodimga ketgan id}."""
+    out = []
+    for a in c.get("announce", []):
+        mk = f"ann:{a['id']}"
+        st = json.loads(store.meta_get(mk) or "{}")
+        if st.get("sent"):
+            continue
+        uid = _uid(store, a["key"])
+        if not st.get("me"):
+            if not (9 <= now.hour < 21):
+                continue
+            note = (f"👀 {a['ism']}га юбориладиган хабар (ҳали ЮБОРИЛМАДИ). Тўғри бўлса, «Избранное»га "
+                    f"«{a['ism']}га юбор» деб ёзинг:\n\n")
+            m = await tg.send(client, "me", note + a["text"])
+            if m:
+                store.meta_set(mk, json.dumps({"me": m.id}))
+                out.append("e'lon: doktorga ko'rsatildi")
+            continue
+        if not uid:
+            continue
+        names = "|".join(re.escape(x[:4]) for x in (a["ism"], a.get("lat", "")) if x)
+        want = re.compile(rf"^\s*({names})\w*\s+(юбор|yubor)", re.I)
+        async for m in client.iter_messages("me", min_id=st["me"], limit=50):
+            if want.match(m.message or ""):
+                sm = await _send(client, uid, a["text"])
+                if sm:
+                    st["sent"] = sm.id
+                    store.meta_set(mk, json.dumps(st))
+                    await tg.send(client, "me", f"✅ Хабар {a['ism']}га юборилди.")
+                    out.append("e'lon: xodimga yuborildi")
+                break
+    return ", ".join(out)
