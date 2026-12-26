@@ -361,6 +361,10 @@ def kpi_text(store, c: dict, vis: list) -> str:
             hb = m * k["price"] * head.get("pct", 1) // 100
             pay += hb
             extra = f" + жамоа раҳбари {head.get('pct', 1)}%: {m} та → {hb:,}".replace(",", " ")
+        for need, amount in k.get("milestone", {}).get(key, []):
+            if n >= need:
+                pay += amount
+                extra += f" + {need} та режа бонуси {amount:,}".replace(",", " ")
         ok_ = k.get("oklad", {}).get(key, 0)
         out.append(f"• {names.get(key, key)}: {n} та тўлаган бемор{extra} → бонус {pay:,} сўм".replace(",", " ")
                    + f" ({'; '.join(parts)})"
