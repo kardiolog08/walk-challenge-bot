@@ -227,6 +227,12 @@ async def cmd_once(seconds: int) -> int:
         except Exception as exc:  # noqa: BLE001
             print(f"yo'riqnoma: xato — {type(exc).__name__}")
         try:
+            from bot import birthdays
+            if cfg.live:
+                print(await birthdays.run(client, store, cfg.now()))
+        except Exception as exc:  # noqa: BLE001
+            print(f"tug'ilgan kun: xato — {type(exc).__name__}")
+        try:
             from bot import booklink
             print(await booklink.send_missing(mon, cfg.now()))
         except Exception as exc:  # noqa: BLE001
