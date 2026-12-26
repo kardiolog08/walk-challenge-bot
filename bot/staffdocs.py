@@ -90,6 +90,16 @@ async def send_all(client, store, data_dir: Path, now: datetime) -> str:
             lines.append(f"❓ {p['ism']} — Telegram'да топилмади, юборилмади")
             continue
         await rename(client, user, p["new_name"])
+        old_key, deleted = p.get("replaces") and f"staff:{p['replaces']}", False
+        if old_key and store.meta_get(old_key):
+            ost = json.loads(store.meta_get(old_key))
+            try:
+                await client.delete_messages(ost["uid"], [ost["msg"]], revoke=True)
+                deleted = True
+            except Exception as exc:  # noqa: BLE001
+                log.warning("eski xabar: %s", type(exc).__name__)
+            ost["state"] = "superseded"
+            store.meta_set(old_key, json.dumps(ost))
         caption = cfg["text"].format(ism=p["ism"])
         doc = io.BytesIO(files[p["pdf"]])
         doc.name = p["pdf"]
@@ -101,7 +111,8 @@ async def send_all(client, store, data_dir: Path, now: datetime) -> str:
         store.meta_set(key, json.dumps({"uid": user.id, "ism": p["ism"], "msg": msg.id,
                                         "at": now.isoformat(timespec="seconds"), "state": "sent"}))
         sent += 1
-        lines.append(f"📤 {p['ism']} — юборилди, контакт «{p['new_name']}» деб сақланди")
+        lines.append(f"📤 {p['ism']} — юборилди{' (эски нусха ўчирилди)' if deleted else ''}, "
+                     f"контакт «{p['new_name']}» деб сақланди")
     store.meta_set("staff:remind_text", cfg.get("remind", ""))
     if lines:
         await tg.send(client, "me", "📋 Лавозим йўриқномалари:\n\n" + "\n".join(lines)
@@ -116,7 +127,7 @@ async def follow_up(client, store, now: datetime) -> str:
         return "yo'riqnoma: kuzatuv yo'q"
     news, pending = [], 0
     for key, st in rows:
-        if st["state"] in ("ok", "gave_up"):
+        if st["state"] in ("ok", "gave_up", "superseded"):
             continue
         replied = None
         async for m in client.iter_messages(st["uid"], min_id=st["msg"], limit=20):
