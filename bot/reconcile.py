@@ -266,14 +266,24 @@ async def monthly_report(client, year: int, month: int, partial: bool = False):
     if QABUL.get("source"):
         try:
             since = datetime.combine(start - timedelta(days=31), datetime.min.time(), TZ)
+            bots: dict[int, bool] = {}
             for peer in await qabul_peers(client):
                 async for msg in client.iter_messages(peer, offset_date=datetime.combine(end, datetime.min.time(), TZ)):
                     if msg.date < since:
                         break
                     if msg.text:
-                        bookings += parse_booking(msg.text, msg.date.astimezone(TZ).date())
+                        site = bool(_SITE.search(msg.text))
+                        if not site and msg.sender_id:
+                            if msg.sender_id not in bots:
+                                snd = await msg.get_sender()
+                                bots[msg.sender_id] = bool(getattr(snd, "bot", False))
+                            site = bots[msg.sender_id]
+                        for b in parse_booking(msg.text, msg.date.astimezone(TZ).date()):
+                            b["site"] = site
+                            bookings.append(b)
         except Exception as exc:  # noqa: BLE001
             print(f"⚠️ oylik: zapislar o'qilmadi ({type(exc).__name__})")
+    bookings = merge_bookings(bookings)
     stats = month_stats(files, bookings, start, end)
     vs = visit_stats(files, bookings, start, end)
     stats["visits"] = vs
@@ -321,13 +331,14 @@ def visit_stats(files: list[tuple[date, str]], bookings: list[dict], start: date
         hit = next((v for v in visits if bkey and same_patient(tuple(v["p"]["key"]), bkey)), None)
         if hit:
             booked.add(id(hit["p"]))
-        if _SITE.search(b.get("text", "")):
+        if b.get("site") or _SITE.search(b.get("text", "")):
             site.append(b)
             if hit:
                 site_came.append(hit)
     for v in visits:
         v["booked"] = id(v["p"]) in booked
-    return {"visits": visits, "site": site, "site_came": site_came}
+    total = sum(1 for b in bookings if not b.get("date") or start <= date.fromisoformat(b["date"]) < end)
+    return {"visits": visits, "site": site, "site_came": site_came, "booked_total": total}
 
 
 def visit_text(vs: dict, start: date) -> str:
@@ -344,6 +355,30 @@ def visit_text(vs: dict, start: date) -> str:
         f"  • Қайта кўрикка пул тўлаб келганлар: {len(rep)} ({pct(len(rep), paid)})"
         f" — шулардан ёзилиб келгани {rep_booked}",
         f"🆓 Бепул қайта кўрик (≤{FREE_DAYS} кун ичида): {len(free)}",
+        f"📝 Жами ёзилганлар (бир рақам — бир бемор): {vs.get('booked_total', 0)}",
         f"🌐 Сайтдан ёзилганлар: {len(vs['site'])}, шулардан келди: {len(vs['site_came'])}"
         + (f" ({pct(len(vs['site_came']), len(vs['site']))})" if vs["site"] else ""),
     ])
+
+
+def merge_bookings(bookings: list[dict]) -> list[dict]:
+    """Bir telefon raqami = bitta zapis: saytdan kelgan ariza va administrator yozuvi birlashtiriladi.
+    «site» — shu raqam saytdan kelgan bo'lsa (sayt botining xabari yoki «сайт/заявка» so'zi)."""
+    out: dict[str, dict] = {}
+    rest = []
+    for b in bookings:
+        ph = re.sub(r"\D", "", b.get("phone", ""))[-9:]
+        if len(ph) < 9:
+            rest.append(b)
+            continue
+        m = out.get(ph)
+        if not m:
+            out[ph] = dict(b)
+            continue
+        m["site"] = m.get("site") or b.get("site")
+        if not m.get("name") or (b.get("name") and len(b["name"]) > len(m["name"]) and not m.get("site")):
+            m["name"] = b.get("name") or m.get("name")
+        if b.get("date") and (not m.get("date") or b["date"] > m["date"]):
+            m["date"] = b["date"]  # oxirgi aniq sana — administrator qo'ygan qabul kuni
+        m["text"] = (m.get("text", "") + "\n" + b.get("text", ""))[:600]
+    return list(out.values()) + rest
