@@ -192,6 +192,10 @@ class Store:
         )
         self.db.commit()
 
+    def meta_items(self, prefix: str) -> list[tuple[str, str]]:
+        rows = self.db.execute("SELECT key, value FROM meta WHERE key LIKE ? ORDER BY key", (prefix + "%",))
+        return [(r["key"], r["value"]) for r in rows.fetchall()]
+
     def meta_del(self, key: str) -> None:
         self.db.execute("DELETE FROM meta WHERE key=?", (key,))
         self.db.commit()

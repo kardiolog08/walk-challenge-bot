@@ -16,7 +16,7 @@ on:
     - cron: "20 19 * * *"  # 00:20 TK — kechagi kun hisoboti
   push:
     branches: [main]
-    paths: ["control.txt", "bot/**", "*.py", "*.toml", "private.enc", ".github/workflows/challenge.yml"]
+    paths: ["control.txt", "bot/**", "*.py", "*.toml", "private.enc", "staff.enc", ".github/workflows/challenge.yml"]
   workflow_dispatch:
 
 concurrency:
