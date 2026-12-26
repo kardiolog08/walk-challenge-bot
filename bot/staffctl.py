@@ -412,6 +412,8 @@ async def announce(client, store, c: dict, now: datetime) -> str:
                     out.append("e'lon: javob")
             continue
         uid = _uid(store, a["key"])
+        if a.get("not_before") and now.date().isoformat() < a["not_before"]:
+            continue
         if a.get("approved") and uid and 9 <= now.hour < 21:
             # doktor Claude chatida «jo'nat» dedi — «Избранное»dagi tasdiqni kutmaymiz
             sm = await _send(client, uid, a["text"])

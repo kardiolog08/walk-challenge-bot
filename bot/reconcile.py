@@ -341,6 +341,9 @@ def visit_stats(files: list[tuple[date, str]], bookings: list[dict], start: date
                 site_came.append(hit)
     for v in visits:
         v["booked"] = id(v["p"]) in booked
+        # administrator «бепул назорат» deb belgilagan tashrif (masalan, Ramazon sovg'asi) — bepul
+        if v["kind"] == "paid_repeat" and re.search(r"бепул|bepul|бесплат", v["p"].get("btext", ""), re.I):
+            v["kind"] = "free"
     total = sum(1 for b in bookings if not b.get("date") or start <= date.fromisoformat(b["date"]) < end)
     return {"visits": visits, "site": site, "site_came": site_came, "booked_total": total}
 
