@@ -177,6 +177,12 @@ async def monthly_report(client, store, c: dict, today: date) -> str | None:
         pct = round(100 * rep / days) if days else 0
         mark = "✅" if pct >= 90 else "⚠️" if pct >= 60 else "❌"
         lines.append(f"{mark} {p['ism']}: {rep}/{days} кун ҳисобот берди ({pct}%), {rem} марта эслатилди")
+        if p.get("started"):
+            st0 = date.fromisoformat(p["started"])
+            months = (today.year - st0.year) * 12 + today.month - st0.month
+            if months >= 33:
+                lines.append(f"   🔄 {p['ism']} {months // 12} йил {months % 12} ойдан бери ишлаяпти — "
+                             f"3 йилга яқин: 3–6 ойга ротация (бошқа ишга ўтказиш) режалаштиринг")
     weeks = 0
     for k, v in store.meta_items("ctl:week:"):
         d = date.fromisoformat(k.split(":")[2])
