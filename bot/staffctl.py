@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import hashlib
 import json
 import re
 import logging
@@ -392,6 +393,16 @@ async def announce(client, store, c: dict, now: datetime) -> str:
         st = json.loads(store.meta_get(mk) or "{}")
         if st.get("sent"):
             uid = _uid(store, a["key"])
+            h = hashlib.md5(a["text"].encode()).hexdigest()[:12]
+            if a.get("edit") and uid and st.get("h", a.get("h0")) != h:
+                try:
+                    await client.edit_message(uid, st["sent"], a["text"])
+                    st["h"] = h
+                    store.meta_set(mk, json.dumps(st))
+                    await tg.send(client, "me", f"✏️ {a['ism']}га юборилган хабар таҳрирланди.")
+                    out.append("e'lon: tahrir")
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("tahrir: %s", type(exc).__name__)
             if a.get("ask_reply") and uid and not st.get("replied"):
                 rep = await _replies(client, uid, st["sent"])
                 if rep:
