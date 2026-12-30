@@ -439,6 +439,7 @@ async def month_list(client, year: int, month: int):
         if _day_marker(d.name or "", year) or re.search(r"декабр|dekabr|xulosa|хулоса|заключ", d.name or "", re.I):
             peers.setdefault(d.id, d.entity)
     files: list[tuple[date, str]] = []
+    src: dict = {}
     unnamed = 0
     seen = set()
     for ent in peers.values():
@@ -483,6 +484,8 @@ async def month_list(client, year: int, month: int):
                         if n and k not in seen:
                             seen.add(k)
                             files.append((zday, n))
+                            if base.lower().endswith(".docx"):
+                                src[k] = z.read(info)
                         elif not n and start <= zday < end:
                             unnamed += 1
                 except Exception:  # noqa: BLE001
@@ -497,6 +500,8 @@ async def month_list(client, year: int, month: int):
                     continue
                 seen.add((day, n))
                 files.append((day, n))
+                if re.search(r"\.docx$", fname, re.I):
+                    src[(day, n)] = msg
     # bir xulosa bir necha chatga (Novamed, «Избранное», papka) turli kunlarda yuborilgan bo'lishi mumkin:
     # bir bemorning 3 kun ichidagi fayllari — bitta tashrif
     files.sort()
@@ -522,18 +527,72 @@ async def month_list(client, year: int, month: int):
     oy = ["", "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь",
           "Октябрь", "Ноябрь", "Декабрь"][month]
     paid = len(groups["new"]) + len(groups["paid_repeat"])
-    lines = [f"📋 {oy} {year} — Новамед хулосалари бўйича (аниқлаштирилган, олдинги рўйхат ўрнига)", "",
+    paid_v = sorted(groups["new"] + groups["paid_repeat"], key=lambda x: (x["day"], x["p"]["name"]))
+    nofull = 0
+    for x in paid_v:
+        k = next(((d, n) for d, n in files if d == x["day"] and same_patient(patient_key(n), tuple(x["p"]["key"]))), None)
+        fio, yr = "", ""
+        ref = src.get(k) if k else None
+        if ref is not None:
+            data = ref if isinstance(ref, bytes) else await client.download_media(ref, file=bytes)
+            fio, yr = _docx_fio_year(data or b"")
+        fn = k[1] if k else x["p"]["name"]
+        x["full"] = fio or _clean_name(fn)
+        x["year"] = yr or birth_year(fio) or birth_year(fn)
+        if not fio or not x["year"]:
+            nofull += 1
+    lines = [f"📋 {oy} {year} — Новамед хулосалари бўйича — тўлов қилганлар, тўлиқ исм ва туғилган йили билан", "",
              f"💰 Тўлов қилган беморлар: {paid}",
              f"   🆕 Биринчи марта келган: {len(groups['new'])}",
              f"   🔁 Пуллик қайта кўрик (14 кундан кейин): {len(groups['paid_repeat'])}",
-             f"🆓 Бепул қайта кўрик (14 кун ичида): {len(groups['free'])}"]
+             ]
     if unnamed:
         lines.append(f"⚠️ Исми аниқланмаган файл: {unnamed}")
-    for k, title in (("new", "🆕 БИРИНЧИ МАРТА КЕЛГАНЛАР"), ("paid_repeat", "🔁 ПУЛЛИК ҚАЙТА КЎРИК"),
-                     ("free", "🆓 БЕПУЛ ҚАЙТА КЎРИК")):
-        if groups[k]:
-            lines += ["", f"{title} ({len(groups[k])}):"]
-            lines += [f"{i}. {x['p']['name']} — {x['day']:%d.%m}" for i, x in enumerate(groups[k], 1)]
+    for k, title in (("new", "🆕 БИРИНЧИ МАРТА КЕЛГАНЛАР"), ("paid_repeat", "🔁 ПУЛЛИК ҚАЙТА КЎРИК")):
+        g = sorted(groups[k], key=lambda x: (x["day"], x["full"]))
+        if g:
+            lines += ["", f"{title} ({len(g)}):"]
+            lines += [f"{i}. {x['full']}" + (f", {x['year']} й.т." if x["year"] else "") + f" — {x['day']:%d.%m}"
+                      for i, x in enumerate(g, 1)]
+    lines += ["", f"Жами тўлов қилганлар: {paid}. Бепул қайта кўриклар ({len(groups['free'])}) рўйхатга қўшилмади."]
     counts = {"paid": paid, "new": len(groups["new"]), "rep": len(groups["paid_repeat"]),
-              "free": len(groups["free"]), "unnamed": unnamed, "peers": len(peers), "files": len(files), **diag}
+              "free": len(groups["free"]), "unnamed": unnamed, "nofull": nofull, "peers": len(peers), "files": len(files), **diag}
     return "\n".join(lines), counts
+
+
+def _docx_fio_year(data: bytes) -> tuple[str, str]:
+    import io
+    import zipfile
+    try:
+        xml = zipfile.ZipFile(io.BytesIO(data)).read("word/document.xml").decode("utf-8", "ignore")
+    except Exception:  # noqa: BLE001
+        return "", ""
+    text = re.sub(r"<w:p[ >].*?</w:p>", lambda m: re.sub(r"<[^>]+>", "", m.group(0)) + "\n", xml, flags=re.S)
+    text = re.sub(r"<[^>]+>", "", text).replace("&quot;", '"').replace("&amp;", "&")
+    fio = ""
+    m = re.search(r"(?:Ф\.?\s*И\.?\s*[ОШ]\.?|F\.?\s*I\.?\s*[OSH]\.?|Бемор|Пациент|Больной)[^\n:]{0,25}[:\-–]\s*([^\n]{3,90})", text, re.I)
+    if m:
+        fio = m.group(1).strip()
+    yr = ""
+    y = re.search(r"(?:год\s*рожд|г\.\s*р|туғ|tug|ёши|возраст|йил)[^\n\d]{0,25}(19[2-9]\d|20[0-2]\d)", text, re.I)
+    if y:
+        yr = y.group(1)
+    elif fio:
+        yr = birth_year(fio)
+    if fio:
+        fio = re.split(r"[,;]|\s(?:19|20)\d\d|\s\d", fio)[0]
+        fio = _clean_name(fio)
+    return fio, yr
+
+
+def _clean_name(text: str) -> str:
+    text = re.sub(r"\.(docx?|pdf)$", "", text.strip(), flags=re.I)
+    words = []
+    for w in re.split(r"[\s_,;()+·|]+", text):
+        b = w.strip(".-:")
+        if not b or any(ch.isdigit() for ch in b) or b.lower() in _NOT_NAME_RAW or latin(b).strip() in _NOT_NAME:
+            continue
+        words.append(b[:1].upper() + b[1:].lower() if b.isupper() or b.islower() else b)
+        if len(words) == 3:
+            break
+    return " ".join(words)
