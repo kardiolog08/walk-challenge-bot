@@ -393,6 +393,21 @@ async def cmd_monthly_test() -> int:
         await client.disconnect()
 
 
+async def cmd_month_list(ym: str) -> int:
+    """Doktor so'rovi: oy bo'yicha pul to'lagan bemorlar ro'yxati — faqat «Избранное»ga. Logga faqat sonlar."""
+    from bot import reconcile
+    y, m = (int(x) for x in ym.split("-"))
+    client = await tg.connect(clone=True)
+    try:
+        text, c = await reconcile.month_list(client, y, m)
+        for part in tg.split_text(text):
+            await tg.send(client, "me", part)
+        print("✅ ro'yxat «Избранное»ga yuborildi:", json.dumps(c))
+        return 0
+    finally:
+        await client.disconnect()
+
+
 async def cmd_book_find() -> int:
     """Faqat o'qish: kitob havolasini qidirish."""
     from bot import booklink
@@ -477,6 +492,8 @@ def main() -> int:
     sub.add_parser("discussion")
     sub.add_parser("monthly-test")
     sub.add_parser("book-find")
+    s = sub.add_parser("month-list")
+    s.add_argument("ym")
     sub.add_parser("qa-list")
     s = sub.add_parser("note")
     s.add_argument("path")
@@ -507,6 +524,8 @@ def main() -> int:
         return asyncio.run(cmd_note(a.path))
     if a.cmd == "qa-list":
         return asyncio.run(cmd_qa_list())
+    if a.cmd == "month-list":
+        return asyncio.run(cmd_month_list(a.ym))
     if a.cmd == "book-find":
         return asyncio.run(cmd_book_find())
     if a.cmd == "kinds":

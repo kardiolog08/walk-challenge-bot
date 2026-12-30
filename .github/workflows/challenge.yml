@@ -89,6 +89,7 @@ jobs:
             case "$CMD" in
               monthly-test) python gh_run.py monthly-test ;;
               note) python gh_run.py note "$ARG" ;;
+              month-list) python gh_run.py month-list "$ARG" ;;
               once) echo "ready=1" >> "$GITHUB_OUTPUT" ;;
             esac
             exit 0

@@ -390,3 +390,131 @@ def merge_bookings(bookings: list[dict]) -> list[dict]:
             m["date"] = b["date"]  # oxirgi aniq sana — administrator qo'ygan qabul kuni
         m["text"] = (m.get("text", "") + "\n" + b.get("text", ""))[:600]
     return list(out.values()) + rest
+
+
+# --- Doktor 2026-12-30: oy bo'yicha pul to'lagan bemorlar ism-familiya ro'yxati (faqat «Избранное»ga) ---
+_MONTHS = {"январ": 1, "yanvar": 1, "феврал": 2, "fevral": 2, "март": 3, "mart": 3, "апрел": 4, "aprel": 4,
+           "май": 5, "may": 5, "июн": 6, "iyun": 6, "июл": 7, "iyul": 7, "август": 8, "avgust": 8,
+           "сентябр": 9, "sentyabr": 9, "октябр": 10, "oktyabr": 10, "ноябр": 11, "noyabr": 11,
+           "декабр": 12, "dekabr": 12}
+_DAYMARK = re.compile(r"^\s*(\d{1,2})[\s\-.]*(" + "|".join(_MONTHS) + r")[a-zа-яёўқғҳ']*\s*$", re.I)
+_DOCNAME = re.compile(r"\.(docx?|pdf)$", re.I)
+
+
+def _day_marker(text: str, year: int) -> date | None:
+    m = _DAYMARK.match(text or "")
+    if not m:
+        return None
+    mon = next(v for k, v in _MONTHS.items() if m.group(2).lower().startswith(k))
+    try:
+        return date(year, mon, int(m.group(1)))
+    except ValueError:
+        return None
+
+
+def _docx_fio(data: bytes) -> str:
+    import io
+    import zipfile
+    try:
+        xml = zipfile.ZipFile(io.BytesIO(data)).read("word/document.xml").decode("utf-8", "ignore")
+    except Exception:  # noqa: BLE001
+        return ""
+    text = re.sub(r"<w:p[ >].*?</w:p>", lambda m: re.sub(r"<[^>]+>", "", m.group(0)) + "\n", xml, flags=re.S)
+    text = re.sub(r"<[^>]+>", "", text)
+    m = re.search(r"(?:Ф\.?\s*И\.?\s*О\.?|F\.?\s*I\.?\s*O\.?|Бемор|Пациент|Ф\.И\.Ш)[^\n:]*[:\-–]?\s*([^\n]{3,80})", text, re.I)
+    return m.group(1).strip() if m else ""
+
+
+async def month_list(client, year: int, month: int):
+    """Novamed chatlari, «Избранное» va «N декабр» nomli chat/papkalardagi doktorning Word xulosalari.
+    Kun = fayldan oldin yozilgan «18 декабр» belgisi, bo'lmasa xabar kuni. Yangi / pullik qayta / bepul (≤14 kun)."""
+    import io
+    import zipfile
+    start, end = _month_bounds(year, month)
+    hist_from = start - timedelta(days=730)
+    peers = {getattr(e, "id", 0): e for e in await novamed_sources(client)}
+    me = await client.get_me()
+    peers.setdefault(me.id, me)
+    async for d in client.iter_dialogs():
+        if _day_marker(d.name or "", year) or re.search(r"декабр|dekabr|xulosa|хулоса|заключ", d.name or "", re.I):
+            peers.setdefault(d.id, d.entity)
+    files: list[tuple[date, str]] = []
+    unnamed = 0
+    seen = set()
+    for ent in peers.values():
+        mark: date | None = None
+        msgs = []
+        async for msg in client.iter_messages(ent, offset_date=datetime.combine(end + timedelta(days=3), datetime.min.time(), TZ)):
+            if msg.date.astimezone(TZ).date() < hist_from:
+                break
+            msgs.append(msg)
+        for msg in reversed(msgs):  # eskidan yangiga: «18 декабр» belgisi keyingi fayllarga tegishli
+            sent = msg.date.astimezone(TZ).date()
+            dm = _day_marker(msg.text or "", sent.year)
+            if dm:
+                mark = dm
+                continue
+            if mark and (sent - mark).days > 7:
+                mark = None
+            if not (msg.file and msg.file.name):
+                continue
+            if not msg.out and getattr(ent, "id", None) != me.id:
+                continue
+            day = mark or sent
+            fname = msg.file.name
+            names: list[str] = []
+            if getattr(ent, "id", None) == me.id and re.search(r"\.pdf$|лавозим|регламент|kundalik|кундалик", fname, re.I):
+                continue  # «Избранное»da botning o'z PDF'lari bor — faqat Word
+            if _DOCNAME.search(fname):
+                names = [fname]
+                if not patient_key(fname) and re.search(r"\.docx$", fname, re.I) and start <= day < end:
+                    names = [_docx_fio(await client.download_media(msg, file=bytes)) or ""]
+            elif re.search(r"\.zip$", fname, re.I) and start - timedelta(days=1) <= day < end:
+                try:
+                    z = zipfile.ZipFile(io.BytesIO(await client.download_media(msg, file=bytes)))
+                    for info in z.infolist():
+                        base = info.filename.rsplit("/", 1)[-1]
+                        if not _DOCNAME.search(base):
+                            continue
+                        folder = info.filename.rsplit("/", 2)[-2] if "/" in info.filename else ""
+                        zday = _day_marker(folder, year) or day
+                        n = base if patient_key(base) else (_docx_fio(z.read(info)) if base.lower().endswith(".docx") else "")
+                        k = (zday, n)
+                        if n and k not in seen:
+                            seen.add(k)
+                            files.append((zday, n))
+                        elif not n and start <= zday < end:
+                            unnamed += 1
+                except Exception:  # noqa: BLE001
+                    unnamed += 1
+                continue
+            for n in names:
+                if not n or not patient_key(n):
+                    if start <= day < end:
+                        unnamed += 1
+                    continue
+                if (day, n) in seen:
+                    continue
+                seen.add((day, n))
+                files.append((day, n))
+    vs = visit_stats(files, [], start, end)
+    v = sorted(vs["visits"], key=lambda x: (x["day"], x["p"]["name"]))
+    groups = {k: [x for x in v if x["kind"] == k] for k in ("new", "paid_repeat", "free")}
+    oy = ["", "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь",
+          "Октябрь", "Ноябрь", "Декабрь"][month]
+    paid = len(groups["new"]) + len(groups["paid_repeat"])
+    lines = [f"📋 {oy} {year} — Новамед хулосалари бўйича", "",
+             f"💰 Тўлов қилган беморлар: {paid}",
+             f"   🆕 Биринчи марта келган: {len(groups['new'])}",
+             f"   🔁 Пуллик қайта кўрик (14 кундан кейин): {len(groups['paid_repeat'])}",
+             f"🆓 Бепул қайта кўрик (14 кун ичида): {len(groups['free'])}"]
+    if unnamed:
+        lines.append(f"⚠️ Исми аниқланмаган файл: {unnamed}")
+    for k, title in (("new", "🆕 БИРИНЧИ МАРТА КЕЛГАНЛАР"), ("paid_repeat", "🔁 ПУЛЛИК ҚАЙТА КЎРИК"),
+                     ("free", "🆓 БЕПУЛ ҚАЙТА КЎРИК")):
+        if groups[k]:
+            lines += ["", f"{title} ({len(groups[k])}):"]
+            lines += [f"{i}. {x['p']['name']} — {x['day']:%d.%m}" for i, x in enumerate(groups[k], 1)]
+    counts = {"paid": paid, "new": len(groups["new"]), "rep": len(groups["paid_repeat"]),
+              "free": len(groups["free"]), "unnamed": unnamed, "peers": len(peers), "files": len(files)}
+    return "\n".join(lines), counts
