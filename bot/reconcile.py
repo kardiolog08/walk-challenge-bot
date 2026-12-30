@@ -573,15 +573,23 @@ def _docx_fio_year(data: bytes) -> tuple[str, str]:
         return "", ""
     text = re.sub(r"<w:p[ >].*?</w:p>", lambda m: re.sub(r"<[^>]+>", "", m.group(0)) + "\n", xml, flags=re.S)
     text = re.sub(r"<[^>]+>", "", text).replace("&quot;", '"').replace("&amp;", "&")
-    fio = ""
+    fio, yr = "", ""
+    lines = [x.strip() for x in text.splitlines() if x.strip()]
+    # Doktor shabloni (jadval): «Ф.И.О» katagi, keyingi katakda ism; alohida katakda tug'ilgan yil (4 raqam)
+    for i, ln in enumerate(lines[:20]):
+        if not fio and re.fullmatch(r"[ФF]\.?\s*[ИI]\.?\s*[ОШOSH]\.?:?", ln, re.I) and i + 1 < len(lines):
+            fio = _clean_name(lines[i + 1])
+        if not yr and re.fullmatch(r"(19[2-9]\d|20[0-2]\d)(\s*(й|г|y)\.?.*)?", ln, re.I):
+            yr = ln[:4]
+    if fio:
+        return fio, yr
     m = re.search(r"(?:Ф\.?\s*И\.?\s*[ОШ]\.?|F\.?\s*I\.?\s*[OSH]\.?|Бемор|Пациент|Больной)[^\n:]{0,25}[:\-–]\s*([^\n]{3,90})", text, re.I)
     if m:
         fio = m.group(1).strip()
-    yr = ""
     y = re.search(r"(?:год\s*рожд|г\.\s*р|туғ|tug|ёши|возраст|йил)[^\n\d]{0,25}(19[2-9]\d|20[0-2]\d)", text, re.I)
-    if y:
+    if y and not yr:
         yr = y.group(1)
-    elif fio:
+    elif fio and not yr:
         yr = birth_year(fio)
     if fio:
         fio = re.split(r"[,;]|\s(?:19|20)\d\d|\s\d", fio)[0]
