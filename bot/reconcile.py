@@ -425,7 +425,7 @@ def _docx_fio(data: bytes) -> str:
     return m.group(1).strip() if m else ""
 
 
-async def month_list(client, year: int, month: int):
+async def month_list(client, year: int, month: int, diag_only: bool = False):
     """Novamed chatlari, «Избранное» va «N декабр» nomli chat/papkalardagi doktorning Word xulosalari.
     Kun = fayldan oldin yozilgan «18 декабр» belgisi, bo'lmasa xabar kuni. Yangi / pullik qayta / bepul (≤14 kun)."""
     import io
@@ -536,6 +536,10 @@ async def month_list(client, year: int, month: int):
         if ref is not None:
             data = ref if isinstance(ref, bytes) else await client.download_media(ref, file=bytes)
             fio, yr = _docx_fio_year(data or b"")
+            diag["ref"] = diag.get("ref", 0) + 1
+            if diag_only and diag.get("shown", 0) < 3:
+                diag["shown"] = diag.get("shown", 0) + 1
+                print("DOCX-LABELS", _labels(data or b""))
         fn = k[1] if k else x["p"]["name"]
         x["full"] = fio or _clean_name(fn)
         x["year"] = yr or birth_year(fio) or birth_year(fn)
@@ -596,3 +600,25 @@ def _clean_name(text: str) -> str:
         if len(words) == 3:
             break
     return " ".join(words)
+
+
+def _labels(data: bytes) -> list:
+    """Faqat diagnostika: har qatorning «yorliq» qismi (':' gacha, raqam va so'zlar niqoblangan holda).
+    Bemor ismi logga chiqmasligi uchun ':' dan keyingi hamma narsa — faqat turi (harf/raqam soni)."""
+    import io
+    import zipfile
+    try:
+        xml = zipfile.ZipFile(io.BytesIO(data)).read("word/document.xml").decode("utf-8", "ignore")
+    except Exception as exc:  # noqa: BLE001
+        return [type(exc).__name__]
+    text = re.sub(r"<w:p[ >].*?</w:p>", lambda m: re.sub(r"<[^>]+>", "", m.group(0)) + "\n", xml, flags=re.S)
+    text = re.sub(r"<[^>]+>", "", text)
+    out = []
+    for line in [x.strip() for x in text.splitlines() if x.strip()][:10]:
+        head, sep, tail = line.partition(":")
+        if not sep:
+            head, tail = "", line
+        shape = re.sub(r"[^\W\d_]+", "A", tail)
+        shape = re.sub(r"\d", "9", shape)
+        out.append((head[:25] if len(head) <= 25 and not re.search(r"\d", head) else "?", shape[:40]))
+    return out

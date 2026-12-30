@@ -396,10 +396,14 @@ async def cmd_monthly_test() -> int:
 async def cmd_month_list(ym: str) -> int:
     """Doktor so'rovi: oy bo'yicha pul to'lagan bemorlar ro'yxati — faqat «Избранное»ga. Logga faqat sonlar."""
     from bot import reconcile
-    y, m = (int(x) for x in ym.split("-"))
+    diag_only = ym.endswith(":diag")
+    y, m = (int(x) for x in ym.split(":")[0].split("-"))
     client = await tg.connect(clone=True)
     try:
-        text, c = await reconcile.month_list(client, y, m)
+        text, c = await reconcile.month_list(client, y, m, diag_only)
+        if diag_only:
+            print("diag:", json.dumps(c))
+            return 0
         for part in tg.split_text(text):
             await tg.send(client, "me", part)
         print("✅ ro'yxat «Избранное»ga yuborildi:", json.dumps(c))
