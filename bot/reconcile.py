@@ -497,13 +497,32 @@ async def month_list(client, year: int, month: int):
                     continue
                 seen.add((day, n))
                 files.append((day, n))
+    # bir xulosa bir necha chatga (Novamed, «Избранное», papka) turli kunlarda yuborilgan bo'lishi mumkin:
+    # bir bemorning 3 kun ichidagi fayllari — bitta tashrif
+    files.sort()
+    keep: list[tuple[date, str]] = []
+    for day, n in files:
+        k = patient_key(n)
+        if any(same_patient(patient_key(n2), k) and 0 <= (day - d2).days <= 3 for d2, n2 in keep[-400:]):
+            continue
+        keep.append((day, n))
+    diag = {"raw": len(files), "kept": len(keep)}
+    files = keep
     vs = visit_stats(files, [], start, end)
+    gaps = {}
+    for p in {id(x["p"]): x["p"] for x in vs["visits"]}.values():
+        ds = sorted(p["days"])
+        for a, b in zip(ds, ds[1:]):
+            if start <= b < end:
+                g = (b - a).days
+                gaps[g if g <= 14 else (15 if g <= 60 else 61)] = gaps.get(g if g <= 14 else (15 if g <= 60 else 61), 0) + 1
+    diag["gaps"] = dict(sorted(gaps.items()))
     v = sorted(vs["visits"], key=lambda x: (x["day"], x["p"]["name"]))
     groups = {k: [x for x in v if x["kind"] == k] for k in ("new", "paid_repeat", "free")}
     oy = ["", "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь",
           "Октябрь", "Ноябрь", "Декабрь"][month]
     paid = len(groups["new"]) + len(groups["paid_repeat"])
-    lines = [f"📋 {oy} {year} — Новамед хулосалари бўйича", "",
+    lines = [f"📋 {oy} {year} — Новамед хулосалари бўйича (аниқлаштирилган, олдинги рўйхат ўрнига)", "",
              f"💰 Тўлов қилган беморлар: {paid}",
              f"   🆕 Биринчи марта келган: {len(groups['new'])}",
              f"   🔁 Пуллик қайта кўрик (14 кундан кейин): {len(groups['paid_repeat'])}",
@@ -516,5 +535,5 @@ async def month_list(client, year: int, month: int):
             lines += ["", f"{title} ({len(groups[k])}):"]
             lines += [f"{i}. {x['p']['name']} — {x['day']:%d.%m}" for i, x in enumerate(groups[k], 1)]
     counts = {"paid": paid, "new": len(groups["new"]), "rep": len(groups["paid_repeat"]),
-              "free": len(groups["free"]), "unnamed": unnamed, "peers": len(peers), "files": len(files)}
+              "free": len(groups["free"]), "unnamed": unnamed, "peers": len(peers), "files": len(files), **diag}
     return "\n".join(lines), counts
